@@ -84,7 +84,7 @@ systemctl stop vxrs-ssh-rollback.timer
 
 ## 装了之后
 
-加固脚本会自复制一份到 `/usr/local/sbin/vxrs-custom-harden`，菜单重装后直接跑：
+加固脚本会在 `/usr/local/sbin/vxrs-custom-harden` 放一个重放入口。用 `bash install.sh` 运行时它是本地副本（离线可用）；用 `bash <(curl ...)` 一行命令运行时它是「在线拉取最新版」的包装脚本，菜单重装后直接跑：
 
 ```bash
 bash /usr/local/sbin/vxrs-custom-harden --harden-only

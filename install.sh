@@ -650,6 +650,8 @@ HY2_HOP="${HY2_HOP:-1}"
 SSH_HARDEN="${SSH_HARDEN:-0}"
 SSH_PORT="${SSH_PORT:-22222}"
 SSH_PUBKEY="${SSH_PUBKEY:-}"
+# 本脚本自身的在线地址，供 /usr/local/sbin/vxrs-custom-harden 回退取用
+SELF_URL="${SELF_URL:-https://raw.githubusercontent.com/luckwind8/vless-xhttp-reality-self/main/install.sh}"
 
 APP_ETC="/etc/vless-xhttp-reality-self"
 SUB_DIR="${APP_ETC}/subscription"
@@ -1263,15 +1265,35 @@ EOF
 # 5) 装一个重放脚本，菜单重装后一键恢复加固
 # ---------------------------------------------------------------------------
 install_postpatch() {
-  local self="${BASH_SOURCE[0]:-}" dst="/usr/local/sbin/vxrs-custom-harden"
+  local self="${BASH_SOURCE[0]:-}" dst="/usr/local/sbin/vxrs-custom-harden" ok=0
   mkdir -p /usr/local/sbin
-  if [[ -n "$self" && -r "$self" ]] && cat "$self" > "${dst}.tmp" 2>/dev/null && [[ -s "${dst}.tmp" ]]; then
-    mv -f "${dst}.tmp" "$dst"
-    chmod 0755 "$dst"
-    hok "重放脚本：${dst} --harden-only"
-  else
-    hskip "无法自复制脚本本体，未安装重放脚本"
+
+  # 情形一：脚本是普通文件，直接复制一份离线可用的副本
+  # 注意 bash <(curl ...) 时 BASH_SOURCE 是 /dev/fd/NN，此时 fd 已被 bash 读空，
+  # 复制出来只有残片，必须校验长度和结尾标记，不能只看文件非空。
+  if [[ -n "$self" && -f "$self" && -r "$self" ]] && cp -f "$self" "${dst}.tmp" 2>/dev/null; then
+    if grep -qx 'main "\$@"' "${dst}.tmp" 2>/dev/null && [[ "$(wc -l < "${dst}.tmp" 2>/dev/null || echo 0)" -gt 200 ]]; then
+      ok=1
+    fi
   fi
+
+  if [[ "$ok" == "1" ]]; then
+    mv -f "${dst}.tmp" "$dst"
+    hok "重放脚本（本地副本，离线可用）：${dst} --harden-only"
+  else
+    rm -f "${dst}.tmp" 2>/dev/null || true
+    cat > "$dst" <<EOF
+#!/usr/bin/env bash
+# 菜单重装后重放加固：从仓库取最新脚本执行
+set -euo pipefail
+TMP="\$(mktemp)"
+trap 'rm -f "\$TMP"' EXIT
+curl -fsSL --proto '=https' --max-time 60 "${SELF_URL}" -o "\$TMP"
+exec bash "\$TMP" --harden-only
+EOF
+    hok "重放脚本（在线拉取最新版）：${dst} --harden-only"
+  fi
+  chmod 0755 "$dst" 2>/dev/null || true
   return 0
 }
 
