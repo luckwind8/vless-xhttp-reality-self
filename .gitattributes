@@ -1,0 +1,3 @@
+# 强制 LF：这些都是要在 Linux 上执行的脚本，CRLF 会导致 bash 报错
+* text=auto eol=lf
+*.sh text eol=lf
