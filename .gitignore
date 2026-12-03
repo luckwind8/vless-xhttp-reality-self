@@ -1,0 +1,7 @@
+# 本地测试产物
+_test/
+__pycache__/
+*.pyc
+
+# 沙箱
+tmp_sim/
