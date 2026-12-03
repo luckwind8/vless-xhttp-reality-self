@@ -1265,33 +1265,44 @@ EOF
 # 5) 装一个重放脚本，菜单重装后一键恢复加固
 # ---------------------------------------------------------------------------
 install_postpatch() {
-  local self="${BASH_SOURCE[0]:-}" dst="/usr/local/sbin/vxrs-custom-harden" ok=0
-  mkdir -p /usr/local/sbin
+  local self="${BASH_SOURCE[0]:-}" dst="/usr/local/sbin/vxrs-custom-harden"
+  local lib="/usr/local/lib/vxrs-custom/install.sh" ok=0
+  mkdir -p /usr/local/sbin /usr/local/lib/vxrs-custom
 
-  # 情形一：脚本是普通文件，直接复制一份离线可用的副本
-  # 注意 bash <(curl ...) 时 BASH_SOURCE 是 /dev/fd/NN，此时 fd 已被 bash 读空，
-  # 复制出来只有残片，必须校验长度和结尾标记，不能只看文件非空。
-  if [[ -n "$self" && -f "$self" && -r "$self" ]] && cp -f "$self" "${dst}.tmp" 2>/dev/null; then
-    if grep -qx 'main "\$@"' "${dst}.tmp" 2>/dev/null && [[ "$(wc -l < "${dst}.tmp" 2>/dev/null || echo 0)" -gt 200 ]]; then
+  # 先尝试保存一份完整脚本到 lib。注意 bash <(curl ...) 时 BASH_SOURCE 是 /dev/fd/NN，
+  # 那时 fd 已被 bash 读空，复制出来只有残片，所以必须校验结尾标记和行数，不能只看非空。
+  if [[ -n "$self" && -f "$self" && -r "$self" ]] && cp -f "$self" "${lib}.tmp" 2>/dev/null; then
+    if grep -qx 'main "\$@"' "${lib}.tmp" 2>/dev/null \
+      && [[ "$(wc -l < "${lib}.tmp" 2>/dev/null || echo 0)" -gt 200 ]]; then
+      mv -f "${lib}.tmp" "$lib"
+      chmod 0755 "$lib" 2>/dev/null || true
       ok=1
     fi
   fi
+  rm -f "${lib}.tmp" 2>/dev/null || true
 
+  # 入口脚本永远是个瘦包装：不带参数就默认 --harden-only，避免误入安装菜单
   if [[ "$ok" == "1" ]]; then
-    mv -f "${dst}.tmp" "$dst"
-    hok "重放脚本（本地副本，离线可用）：${dst} --harden-only"
-  else
-    rm -f "${dst}.tmp" 2>/dev/null || true
     cat > "$dst" <<EOF
 #!/usr/bin/env bash
-# 菜单重装后重放加固：从仓库取最新脚本执行
+# 菜单重装后重放加固；不带参数默认 --harden-only
 set -euo pipefail
+[ \$# -gt 0 ] || set -- --harden-only
+exec bash "${lib}" "\$@"
+EOF
+    hok "重放脚本（离线副本）：${dst}"
+  else
+    cat > "$dst" <<EOF
+#!/usr/bin/env bash
+# 菜单重装后重放加固：从仓库取最新脚本；不带参数默认 --harden-only
+set -euo pipefail
+[ \$# -gt 0 ] || set -- --harden-only
 TMP="\$(mktemp)"
 trap 'rm -f "\$TMP"' EXIT
 curl -fsSL --proto '=https' --max-time 60 "${SELF_URL}" -o "\$TMP"
-exec bash "\$TMP" --harden-only
+exec bash "\$TMP" "\$@"
 EOF
-    hok "重放脚本（在线拉取最新版）：${dst} --harden-only"
+    hok "重放脚本（在线拉取最新版）：${dst}"
   fi
   chmod 0755 "$dst" 2>/dev/null || true
   return 0
@@ -1315,7 +1326,7 @@ custom_summary() {
     printf '订阅地址          : https://%s:%s/%s（认证未生效）\n' "$domain" "$sub_port" "$sub_path"
   fi
   printf '备份目录          : %s\n' "$HARDEN_BACKUP_DIR"
-  printf '重放加固          : bash /usr/local/sbin/vxrs-custom-harden --harden-only\n'
+  printf '重放加固          : vxrs-custom-harden\n'
   printf '============================================\n'
 }
 
